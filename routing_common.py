@@ -5,6 +5,7 @@ This module contains common functions used by both single-ended and differential
 pair routing to avoid code duplication.
 """
 
+import fnmatch
 import time
 from typing import List, Optional, Tuple, Dict, Set
 
@@ -123,6 +124,28 @@ def resolve_net_ids(pcb_data: PCBData, net_names: List[str]) -> List[Tuple[str, 
             net_ids.append((net_name, net_id))
 
     return net_ids
+
+
+def filter_ground_nets(net_names: List[str]) -> List[str]:
+    """
+    Remove ground nets from the routing candidate list.
+
+    Ground nets are expected to be handled by plane pours, so they should not
+    be sent into autorouting.
+    """
+    filtered = []
+    skipped = []
+
+    for net_name in net_names:
+        if fnmatch.fnmatch(net_name.upper(), '*GND*'):
+            skipped.append(net_name)
+        else:
+            filtered.append(net_name)
+
+    if skipped:
+        print(f"\nSkipping {len(skipped)} ground net(s): {skipped[:5]}{'...' if len(skipped) > 5 else ''}")
+
+    return filtered
 
 
 def filter_already_routed(
