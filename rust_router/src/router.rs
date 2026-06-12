@@ -7,6 +7,8 @@ use std::collections::BinaryHeap;
 use crate::obstacle_map::GridObstacleMap;
 use crate::types::{GridState, OpenEntry, BlockedCellTracker, RouteStats, DIRECTIONS, ORTHO_COST, DIAG_COST, DEFAULT_TURN_COST};
 
+const DIAGONAL_MOVE_PENALTY: i32 = 50;
+
 /// Grid A* Router
 #[pyclass]
 pub struct GridRouter {
@@ -419,7 +421,11 @@ impl GridRouter {
                     continue;
                 }
 
-                let base_move_cost = if dx != 0 && dy != 0 { DIAG_COST } else { ORTHO_COST };
+                let base_move_cost = if dx != 0 && dy != 0 {
+                    DIAG_COST + DIAGONAL_MOVE_PENALTY
+                } else {
+                    ORTHO_COST
+                };
                 // Apply layer cost multiplier (1000 = 1.0x, 1500 = 1.5x, etc.)
                 let layer_multiplier = self.layer_costs.get(current.layer as usize).copied().unwrap_or(1000);
                 let move_cost = (base_move_cost as i64 * layer_multiplier as i64 / 1000) as i32;
@@ -779,7 +785,11 @@ impl GridRouter {
 
                 if closed.contains(&neighbor_key) { continue; }
 
-                let base_move_cost = if dx != 0 && dy != 0 { DIAG_COST } else { ORTHO_COST };
+                let base_move_cost = if dx != 0 && dy != 0 {
+                    DIAG_COST + DIAGONAL_MOVE_PENALTY
+                } else {
+                    ORTHO_COST
+                };
                 // Apply layer cost multiplier (1000 = 1.0x, 1500 = 1.5x, etc.)
                 let layer_multiplier = self.layer_costs.get(current.layer as usize).copied().unwrap_or(1000);
                 let move_cost = (base_move_cost as i64 * layer_multiplier as i64 / 1000) as i32;
