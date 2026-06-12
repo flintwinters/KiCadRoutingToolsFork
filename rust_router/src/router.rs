@@ -7,8 +7,6 @@ use std::collections::BinaryHeap;
 use crate::obstacle_map::GridObstacleMap;
 use crate::types::{GridState, OpenEntry, BlockedCellTracker, RouteStats, DIRECTIONS, ORTHO_COST, DIAG_COST, DEFAULT_TURN_COST};
 
-const DIAGONAL_MOVE_PENALTY: i32 = 50;
-
 /// Grid A* Router
 #[pyclass]
 pub struct GridRouter {
@@ -22,6 +20,7 @@ pub struct GridRouter {
     proximity_heuristic_cost: i32,  // Expected proximity cost per grid step (added to heuristic)
     layer_direction_preferences: Vec<u8>,  // Per-layer direction preference (0=horizontal, 1=vertical, 255=none)
     direction_preference_cost: i32,  // Cost penalty for non-preferred direction moves
+    diagonal_move_penalty: i32,  // Additional cost for each 45-degree move
     // Bus routing: attraction to a previously routed path (same layer only)
     // Stores path with direction vectors: (gx, gy, layer, dx, dy) where dx,dy are normalized direction
     attraction_path: Vec<(i32, i32, u8, i8, i8)>,  // Path to attract to with direction
@@ -34,12 +33,12 @@ pub struct GridRouter {
 #[pymethods]
 impl GridRouter {
     #[new]
-    #[pyo3(signature = (via_cost, h_weight, turn_cost=None, via_proximity_cost=1, vertical_attraction_radius=0, vertical_attraction_bonus=0, layer_costs=None, proximity_heuristic_cost=None, layer_direction_preferences=None, direction_preference_cost=0, attraction_radius=0, attraction_bonus=0))]
+    #[pyo3(signature = (via_cost, h_weight, turn_cost=None, via_proximity_cost=1, vertical_attraction_radius=0, vertical_attraction_bonus=0, layer_costs=None, proximity_heuristic_cost=None, layer_direction_preferences=None, direction_preference_cost=0, diagonal_move_penalty=50, attraction_radius=0, attraction_bonus=0))]
     pub fn new(via_cost: i32, h_weight: f32, turn_cost: Option<i32>, via_proximity_cost: Option<i32>,
                vertical_attraction_radius: i32, vertical_attraction_bonus: i32,
                layer_costs: Option<Vec<i32>>, proximity_heuristic_cost: Option<i32>,
                layer_direction_preferences: Option<Vec<u8>>, direction_preference_cost: i32,
-               attraction_radius: i32, attraction_bonus: i32) -> Self {
+               diagonal_move_penalty: i32, attraction_radius: i32, attraction_bonus: i32) -> Self {
         Self {
             via_cost,
             h_weight,
@@ -51,6 +50,7 @@ impl GridRouter {
             proximity_heuristic_cost: proximity_heuristic_cost.unwrap_or(0),  // Default: no proximity estimate
             layer_direction_preferences: layer_direction_preferences.unwrap_or_default(),
             direction_preference_cost,
+            diagonal_move_penalty,
             attraction_path: Vec::new(),
             attraction_radius,
             attraction_bonus,
@@ -422,7 +422,7 @@ impl GridRouter {
                 }
 
                 let base_move_cost = if dx != 0 && dy != 0 {
-                    DIAG_COST + DIAGONAL_MOVE_PENALTY
+                    DIAG_COST + self.diagonal_move_penalty
                 } else {
                     ORTHO_COST
                 };
@@ -786,7 +786,7 @@ impl GridRouter {
                 if closed.contains(&neighbor_key) { continue; }
 
                 let base_move_cost = if dx != 0 && dy != 0 {
-                    DIAG_COST + DIAGONAL_MOVE_PENALTY
+                    DIAG_COST + self.diagonal_move_penalty
                 } else {
                     ORTHO_COST
                 };
