@@ -87,7 +87,8 @@ from length_matching import apply_intra_pair_length_matching
 from net_ordering import order_nets_mps, order_nets_inside_out, separate_nets_by_type
 from routing_common import (
     setup_bga_exclusion_zones, resolve_net_ids, filter_already_routed,
-    run_length_matching, sync_pcb_data_segments, get_common_config_kwargs
+    run_length_matching, sync_pcb_data_segments, get_common_config_kwargs,
+    filter_ground_nets
 )
 import re
 from terminal_colors import RED, GREEN, YELLOW, RESET
@@ -1002,6 +1003,7 @@ Examples:
 
     # Expand patterns to net names
     net_names = expand_net_patterns(pcb_data, all_patterns)
+    net_names = filter_ground_nets(net_names)
 
     if not net_names:
         print("No nets matched the given patterns!")
