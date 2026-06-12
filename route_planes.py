@@ -424,6 +424,7 @@ def route_via_to_pad(
             turn_cost=config.turn_cost,
             via_proximity_cost=0,
             layer_costs=config.get_layer_costs(),
+            log_distance_heuristic=config.log_distance_heuristic,
             proximity_heuristic_cost=config.get_proximity_heuristic_cost()
         )
 
@@ -717,6 +718,7 @@ def route_plane_connection(
             turn_cost=config.turn_cost,
             via_proximity_cost=0,
             layer_costs=config.get_layer_costs(),
+            log_distance_heuristic=config.log_distance_heuristic,
             proximity_heuristic_cost=config.get_proximity_heuristic_cost()
         )
 
@@ -901,6 +903,7 @@ def _generate_multinet_layer_zones(
             turn_cost=config.turn_cost,
             via_proximity_cost=0,
             layer_costs=config.get_layer_costs(),
+            log_distance_heuristic=config.log_distance_heuristic,
             proximity_heuristic_cost=config.get_proximity_heuristic_cost()
         )
 
@@ -1202,6 +1205,7 @@ def create_plane(
     plane_max_iterations: int = defaults.MAX_ITERATIONS,
     debug_lines: bool = False,
     layer_costs: Optional[List[float]] = None,
+    log_distance_heuristic: bool = True,
     power_nets: Optional[List[str]] = None,
     power_nets_widths: Optional[List[float]] = None,
     add_teardrops: bool = False,
@@ -1365,7 +1369,8 @@ def create_plane(
         grid_step=grid_step,
         hole_to_hole_clearance=hole_to_hole_clearance,
         layers=all_layers,
-        layer_costs=layer_costs
+        layer_costs=layer_costs,
+        log_distance_heuristic=log_distance_heuristic
     )
     coord = GridCoord(grid_step)
 
@@ -1376,6 +1381,7 @@ def create_plane(
         turn_cost=config.turn_cost,
         via_proximity_cost=0,
         layer_costs=config.get_layer_costs(),
+        log_distance_heuristic=config.log_distance_heuristic,
         proximity_heuristic_cost=config.get_proximity_heuristic_cost()
     )
 
@@ -2047,6 +2053,10 @@ Examples:
     parser.add_argument("--layer-costs", nargs="+", type=float, default=[],
                         help="Per-layer routing cost multipliers (1.0-1000). "
                              "Order matches --layers. Example: --layer-costs 1.0 3.0 3.0 3.0")
+    parser.add_argument("--log-distance-heuristic", dest="log_distance_heuristic", action="store_true", default=True,
+                        help="Use logarithmic remaining-distance heuristic scaling (default: on)")
+    parser.add_argument("--linear-distance-heuristic", dest="log_distance_heuristic", action="store_false",
+                        help="Use the legacy linear remaining-distance heuristic scaling")
 
     # Blocker rip-up options
     parser.add_argument("--rip-blocker-nets", action="store_true",
@@ -2182,6 +2192,7 @@ Examples:
         plane_max_iterations=args.plane_max_iterations,
         debug_lines=args.debug_lines,
         layer_costs=args.layer_costs,
+        log_distance_heuristic=args.log_distance_heuristic,
         power_nets=args.power_nets,
         power_nets_widths=args.power_nets_widths,
         add_teardrops=args.add_teardrops,
@@ -2209,7 +2220,8 @@ Examples:
             track_width=args.track_width,
             clearance=args.clearance,
             grid_step=args.grid_step,
-            layers=args.layers
+            layers=args.layers,
+            log_distance_heuristic=args.log_distance_heuristic
         )
         coord = GridCoord(gnd_config.grid_step)
 
