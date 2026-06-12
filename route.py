@@ -114,6 +114,7 @@ def batch_route(input_file: str, output_file: str, net_names: List[str],
                 max_iterations: int = 200000,
                 max_probe_iterations: int = 5000,
                 heuristic_weight: float = 1.9,
+                log_distance_heuristic: bool = True,
                 turn_cost: int = 1000,
                 direction_preference_cost: int = 50,
                 diagonal_move_penalty: int = 50,
@@ -198,6 +199,7 @@ def batch_route(input_file: str, output_file: str, net_names: List[str],
         via_cost: Penalty for placing a via in 0.1mm grid steps (default: 50 = 5mm; mm-equivalent at any grid_step)
         max_iterations: Max A* iterations before giving up (default: 200000)
         heuristic_weight: A* heuristic weight, higher=faster but less optimal (default: 1.9)
+        log_distance_heuristic: Use log-scaled remaining distance in the heuristic (default: True)
         stub_proximity_radius: Radius around stubs to penalize in mm (default: 2.0)
         stub_proximity_cost: Cost penalty near stubs in mm equivalent (default: 0.2)
         bga_proximity_radius: Radius around BGA edges to penalize in mm (default: 7.0)
@@ -276,6 +278,7 @@ def batch_route(input_file: str, output_file: str, net_names: List[str],
         via_drill=via_drill, grid_step=grid_step, via_cost=via_cost,
         layers=layers, max_iterations=max_iterations,
         max_probe_iterations=max_probe_iterations, heuristic_weight=heuristic_weight,
+        log_distance_heuristic=log_distance_heuristic,
         turn_cost=turn_cost, direction_preference_cost=direction_preference_cost,
         diagonal_move_penalty=diagonal_move_penalty,
         bus_enabled=bus_enabled, bus_detection_radius=bus_detection_radius,
@@ -920,6 +923,10 @@ For differential pair routing, use route_diff.py:
                         help="Max iterations for quick probe phase per direction (default: 5000)")
     parser.add_argument("--heuristic-weight", type=float, default=defaults.HEURISTIC_WEIGHT,
                         help=f"A* heuristic weight, higher=faster but less optimal (default: {defaults.HEURISTIC_WEIGHT})")
+    parser.add_argument("--log-distance-heuristic", dest="log_distance_heuristic", action="store_true", default=True,
+                        help="Use logarithmic remaining-distance heuristic scaling (default: on)")
+    parser.add_argument("--linear-distance-heuristic", dest="log_distance_heuristic", action="store_false",
+                        help="Use the legacy linear remaining-distance heuristic scaling")
     parser.add_argument("--turn-cost", type=int, default=defaults.TURN_COST,
                         help=f"Penalty for direction changes, encourages straighter paths (default: {defaults.TURN_COST})")
     parser.add_argument("--direction-preference-cost", type=int, default=defaults.DIRECTION_PREFERENCE_COST,
@@ -1153,6 +1160,7 @@ For differential pair routing, use route_diff.py:
                 max_iterations=args.max_iterations,
                 max_probe_iterations=args.max_probe_iterations,
                 heuristic_weight=args.heuristic_weight,
+                log_distance_heuristic=args.log_distance_heuristic,
                 turn_cost=args.turn_cost,
                 direction_preference_cost=args.direction_preference_cost,
                 diagonal_move_penalty=args.diagonal_move_penalty,
