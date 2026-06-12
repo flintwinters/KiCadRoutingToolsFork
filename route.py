@@ -80,6 +80,7 @@ from net_ordering import order_nets_mps, order_nets_inside_out
 from routing_common import (
     setup_bga_exclusion_zones, resolve_net_ids, filter_already_routed,
     build_obstacle_infrastructure, run_length_matching, sync_pcb_data_segments,
+    filter_ground_nets,
     get_common_config_kwargs
 )
 import routing_defaults as defaults
@@ -1108,6 +1109,8 @@ For differential pair routing, use route_diff.py:
                     filtered.append(name)
             net_names = sorted(filtered)
         print(f"Filtered to {len(net_names)} nets on component {args.component}")
+
+    net_names = filter_ground_nets(net_names)
 
     if not net_names:
         print("No nets matched the given patterns!")
