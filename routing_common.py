@@ -474,6 +474,7 @@ def get_common_config_kwargs(
     time_match_tolerance: float,
     debug_memory: bool,
     layer_costs: Optional[List[float]] = None,
+    log_distance_heuristic: bool = True,
     guide_corridor_enabled: bool = False,
     guide_corridor_layer: str = "User.1",
     guide_corridor_spacing: float = 0.0,
@@ -538,4 +539,5 @@ def get_common_config_kwargs(
         time_match_tolerance=time_match_tolerance,
         debug_memory=debug_memory,
         layer_costs=layer_costs,
+        log_distance_heuristic=log_distance_heuristic,
     )
