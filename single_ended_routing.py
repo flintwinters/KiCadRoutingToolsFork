@@ -555,7 +555,8 @@ def route_net(pcb_data: PCBData, net_id: int, config: GridRouteConfig,
                         layer_costs=config.get_layer_costs(),
                         proximity_heuristic_cost=prox_h_cost,
                         layer_direction_preferences=config.get_layer_direction_preferences(),
-                        direction_preference_cost=config.direction_preference_cost)
+                        direction_preference_cost=config.direction_preference_cost,
+                        diagonal_move_penalty=config.diagonal_move_penalty)
 
     # Calculate track margin for wide power tracks
     # Use ceiling + 1 to account for grid quantization and diagonal track approaches
@@ -832,6 +833,7 @@ def route_net_with_obstacles(pcb_data: PCBData, net_id: int, config: GridRouteCo
                         proximity_heuristic_cost=prox_h_cost,
                         layer_direction_preferences=config.get_layer_direction_preferences(),
                         direction_preference_cost=config.direction_preference_cost,
+                        diagonal_move_penalty=config.diagonal_move_penalty,
                         attraction_radius=bus_attraction_radius_grid,
                         attraction_bonus=bus_attraction_bonus)
 
@@ -1783,7 +1785,8 @@ def route_multipoint_main(
                         layer_costs=config.get_layer_costs(),
                         proximity_heuristic_cost=prox_h_cost,
                         layer_direction_preferences=config.get_layer_direction_preferences(),
-                        direction_preference_cost=config.direction_preference_cost)
+                        direction_preference_cost=config.direction_preference_cost,
+                        diagonal_move_penalty=config.diagonal_move_penalty)
 
     # Calculate track margin for wide power tracks
     # Use ceiling + 1 to account for grid quantization and diagonal track approaches
@@ -1992,7 +1995,8 @@ def route_multipoint_taps(
                         layer_costs=config.get_layer_costs(),
                         proximity_heuristic_cost=0,  # Set per-route below
                         layer_direction_preferences=config.get_layer_direction_preferences(),
-                        direction_preference_cost=config.direction_preference_cost)
+                        direction_preference_cost=config.direction_preference_cost,
+                        diagonal_move_penalty=config.diagonal_move_penalty)
 
     # Calculate track margin for wide power tracks
     # Use ceiling + 1 to account for grid quantization and diagonal track approaches
