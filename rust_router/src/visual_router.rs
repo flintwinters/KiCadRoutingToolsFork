@@ -367,7 +367,7 @@ impl VisualRouter {
                 // Compress remaining distance logarithmically so long routes do not
                 // grow linearly in the heuristic. base_dist is in 0.001mm units.
                 let distance_mm = base_dist as f64 / 1000.0;
-                (distance_mm.ln_1p() * min_layer_cost as f64) as i32
+                ((distance_mm + 1.0).log2() * min_layer_cost as f64) as i32
             } else {
                 // Legacy linear distance heuristic.
                 (base_dist as i64 * min_layer_cost as i64 / 1000) as i32
