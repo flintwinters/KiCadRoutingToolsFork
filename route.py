@@ -115,6 +115,7 @@ def batch_route(input_file: str, output_file: str, net_names: List[str],
                 heuristic_weight: float = 1.9,
                 turn_cost: int = 1000,
                 direction_preference_cost: int = 50,
+                diagonal_move_penalty: int = 50,
                 bus_enabled: bool = False,
                 bus_detection_radius: float = 5.0,
                 bus_attraction_radius: float = 5.0,
@@ -275,6 +276,7 @@ def batch_route(input_file: str, output_file: str, net_names: List[str],
         layers=layers, max_iterations=max_iterations,
         max_probe_iterations=max_probe_iterations, heuristic_weight=heuristic_weight,
         turn_cost=turn_cost, direction_preference_cost=direction_preference_cost,
+        diagonal_move_penalty=diagonal_move_penalty,
         bus_enabled=bus_enabled, bus_detection_radius=bus_detection_radius,
         bus_attraction_radius=bus_attraction_radius, bus_attraction_bonus=bus_attraction_bonus,
         bus_min_nets=bus_min_nets,
@@ -921,6 +923,8 @@ For differential pair routing, use route_diff.py:
                         help=f"Penalty for direction changes, encourages straighter paths (default: {defaults.TURN_COST})")
     parser.add_argument("--direction-preference-cost", type=int, default=defaults.DIRECTION_PREFERENCE_COST,
                         help=f"Penalty for non-preferred layer direction, 0=disabled (default: {defaults.DIRECTION_PREFERENCE_COST})")
+    parser.add_argument("--diagonal-move-penalty", type=int, default=defaults.DIAGONAL_MOVE_PENALTY,
+                        help=f"Additional cost for each 45-degree move, 0=disabled (default: {defaults.DIAGONAL_MOVE_PENALTY})")
     parser.add_argument("--bus", action="store_true",
                         help="Enable auto-detection and routing of bus groups (nets with clustered endpoints)")
     parser.add_argument("--bus-detection-radius", type=float, default=defaults.BUS_DETECTION_RADIUS,
@@ -1148,6 +1152,7 @@ For differential pair routing, use route_diff.py:
                 heuristic_weight=args.heuristic_weight,
                 turn_cost=args.turn_cost,
                 direction_preference_cost=args.direction_preference_cost,
+                diagonal_move_penalty=args.diagonal_move_penalty,
                 bus_enabled=args.bus,
                 bus_detection_radius=args.bus_detection_radius,
                 bus_attraction_radius=args.bus_attraction_radius,
