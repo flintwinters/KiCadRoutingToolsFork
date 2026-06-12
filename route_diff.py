@@ -114,6 +114,7 @@ def batch_route_diff_pairs(input_file: str, output_file: str, net_names: List[st
                 max_iterations: int = defaults.MAX_ITERATIONS,
                 max_probe_iterations: int = defaults.MAX_PROBE_ITERATIONS,
                 heuristic_weight: float = defaults.HEURISTIC_WEIGHT,
+                log_distance_heuristic: bool = True,
                 turn_cost: int = defaults.TURN_COST,
                 direction_preference_cost: int = defaults.DIRECTION_PREFERENCE_COST,
                 bus_enabled: bool = False,
@@ -242,6 +243,7 @@ def batch_route_diff_pairs(input_file: str, output_file: str, net_names: List[st
         via_drill=via_drill, grid_step=grid_step, via_cost=via_cost,
         layers=layers, max_iterations=max_iterations,
         max_probe_iterations=max_probe_iterations, heuristic_weight=heuristic_weight,
+        log_distance_heuristic=log_distance_heuristic,
         turn_cost=turn_cost, direction_preference_cost=direction_preference_cost,
         bus_enabled=bus_enabled, bus_detection_radius=bus_detection_radius,
         bus_attraction_radius=bus_attraction_radius, bus_attraction_bonus=bus_attraction_bonus,
@@ -850,6 +852,10 @@ Examples:
                         help="Max iterations for quick probe phase per direction (default: 5000)")
     parser.add_argument("--heuristic-weight", type=float, default=1.9,
                         help="A* heuristic weight, higher=faster but less optimal (default: 1.9)")
+    parser.add_argument("--log-distance-heuristic", dest="log_distance_heuristic", action="store_true", default=True,
+                        help="Use logarithmic remaining-distance heuristic scaling (default: on)")
+    parser.add_argument("--linear-distance-heuristic", dest="log_distance_heuristic", action="store_false",
+                        help="Use the legacy linear remaining-distance heuristic scaling")
     parser.add_argument("--proximity-heuristic-factor", type=float, default=0.02,
                         help="Factor for proximity-aware A* heuristic (default: 0.02, 0=disabled)")
     parser.add_argument("--turn-cost", type=int, default=1000,
@@ -1026,6 +1032,7 @@ Examples:
                 max_iterations=args.max_iterations,
                 max_probe_iterations=args.max_probe_iterations,
                 heuristic_weight=args.heuristic_weight,
+                log_distance_heuristic=args.log_distance_heuristic,
                 proximity_heuristic_factor=args.proximity_heuristic_factor,
                 turn_cost=args.turn_cost,
                 direction_preference_cost=args.direction_preference_cost,
