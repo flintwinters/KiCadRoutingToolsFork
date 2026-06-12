@@ -17,6 +17,7 @@ pub struct GridRouter {
     vertical_attraction_radius: i32,  // Grid units for cross-layer attraction lookup (0 = disabled)
     vertical_attraction_bonus: i32,   // Cost reduction for positions aligned with other-layer tracks
     layer_costs: Vec<i32>,  // Per-layer cost multipliers (1000 = 1.0x, 1500 = 1.5x penalty)
+    log_distance_heuristic: bool,  // Use logarithmic compression for remaining distance in the heuristic
     proximity_heuristic_cost: i32,  // Expected proximity cost per grid step (added to heuristic)
     layer_direction_preferences: Vec<u8>,  // Per-layer direction preference (0=horizontal, 1=vertical, 255=none)
     direction_preference_cost: i32,  // Cost penalty for non-preferred direction moves
@@ -33,10 +34,10 @@ pub struct GridRouter {
 #[pymethods]
 impl GridRouter {
     #[new]
-    #[pyo3(signature = (via_cost, h_weight, turn_cost=None, via_proximity_cost=1, vertical_attraction_radius=0, vertical_attraction_bonus=0, layer_costs=None, proximity_heuristic_cost=None, layer_direction_preferences=None, direction_preference_cost=0, diagonal_move_penalty=50, attraction_radius=0, attraction_bonus=0))]
+    #[pyo3(signature = (via_cost, h_weight, turn_cost=None, via_proximity_cost=1, vertical_attraction_radius=0, vertical_attraction_bonus=0, layer_costs=None, log_distance_heuristic=true, proximity_heuristic_cost=None, layer_direction_preferences=None, direction_preference_cost=0, diagonal_move_penalty=50, attraction_radius=0, attraction_bonus=0))]
     pub fn new(via_cost: i32, h_weight: f32, turn_cost: Option<i32>, via_proximity_cost: Option<i32>,
                vertical_attraction_radius: i32, vertical_attraction_bonus: i32,
-               layer_costs: Option<Vec<i32>>, proximity_heuristic_cost: Option<i32>,
+               layer_costs: Option<Vec<i32>>, log_distance_heuristic: bool, proximity_heuristic_cost: Option<i32>,
                layer_direction_preferences: Option<Vec<u8>>, direction_preference_cost: i32,
                diagonal_move_penalty: i32, attraction_radius: i32, attraction_bonus: i32) -> Self {
         Self {
@@ -47,6 +48,7 @@ impl GridRouter {
             vertical_attraction_radius,
             vertical_attraction_bonus,
             layer_costs: layer_costs.unwrap_or_default(),
+            log_distance_heuristic,
             proximity_heuristic_cost: proximity_heuristic_cost.unwrap_or(0),  // Default: no proximity estimate
             layer_direction_preferences: layer_direction_preferences.unwrap_or_default(),
             direction_preference_cost,
@@ -917,9 +919,7 @@ impl GridRouter {
 }
 
 impl GridRouter {
-    /// Octile distance heuristic to nearest target
-    /// Uses minimum layer cost for the layer term and logarithmic compression
-    /// for the distance term to keep long routes from dominating the heuristic.
+    /// Octile distance heuristic to nearest target.
     #[inline]
     fn heuristic_to_targets(&self, state: &GridState, targets: &[GridState]) -> i32 {
         // Use minimum layer cost for admissibility
@@ -932,10 +932,15 @@ impl GridRouter {
             let diag = dx.min(dy);
             let orth = (dx - dy).abs();
             let base_dist = diag * DIAG_COST + orth * ORTHO_COST;
-            // Compress remaining distance logarithmically so long routes do not
-            // grow linearly in the heuristic. base_dist is in 0.001mm units.
-            let distance_mm = base_dist as f64 / 1000.0;
-            let mut h = (distance_mm.ln_1p() * min_layer_cost as f64) as i32;
+            let mut h = if self.log_distance_heuristic {
+                // Compress remaining distance logarithmically so long routes do not
+                // grow linearly in the heuristic. base_dist is in 0.001mm units.
+                let distance_mm = base_dist as f64 / 1000.0;
+                (distance_mm.ln_1p() * min_layer_cost as f64) as i32
+            } else {
+                // Legacy linear distance heuristic.
+                (base_dist as i64 * min_layer_cost as i64 / 1000) as i32
+            };
             if state.layer != target.layer {
                 h += self.via_cost;
             }
