@@ -924,6 +924,7 @@ def route_disconnected_regions(
         turn_cost=config.turn_cost,
         via_proximity_cost=0,
         layer_costs=config.get_layer_costs(),
+        log_distance_heuristic=config.log_distance_heuristic,
         proximity_heuristic_cost=config.get_proximity_heuristic_cost()
     )
 
@@ -1361,6 +1362,7 @@ def route_plane_connection_wide(
             turn_cost=config.turn_cost,
             via_proximity_cost=0,
             layer_costs=config.get_layer_costs(),
+            log_distance_heuristic=config.log_distance_heuristic,
             proximity_heuristic_cost=config.get_proximity_heuristic_cost()
         )
 
