@@ -372,6 +372,11 @@ impl VisualRouter {
                 let path_steps = diag + orth;
                 h += path_steps * self.proximity_heuristic_cost;
             }
+            // Add a minimum turn penalty when the remaining route cannot stay on one straight line.
+            // This is only a lower-bound estimate because the heuristic does not know the current heading.
+            if dx != 0 && dy != 0 && dx != dy {
+                h += self.turn_cost;
+            }
             min_h = min_h.min(h);
         }
         (min_h as f32 * self.h_weight) as i32
