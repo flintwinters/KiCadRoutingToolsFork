@@ -918,7 +918,8 @@ impl GridRouter {
 
 impl GridRouter {
     /// Octile distance heuristic to nearest target
-    /// Uses minimum layer cost to remain admissible (never overestimate)
+    /// Uses minimum layer cost for the layer term and logarithmic compression
+    /// for the distance term to keep long routes from dominating the heuristic.
     #[inline]
     fn heuristic_to_targets(&self, state: &GridState, targets: &[GridState]) -> i32 {
         // Use minimum layer cost for admissibility
@@ -931,8 +932,10 @@ impl GridRouter {
             let diag = dx.min(dy);
             let orth = (dx - dy).abs();
             let base_dist = diag * DIAG_COST + orth * ORTHO_COST;
-            // Scale distance by minimum layer cost for admissibility
-            let mut h = (base_dist as i64 * min_layer_cost as i64 / 1000) as i32;
+            // Compress remaining distance logarithmically so long routes do not
+            // grow linearly in the heuristic. base_dist is in 0.001mm units.
+            let distance_mm = base_dist as f64 / 1000.0;
+            let mut h = (distance_mm.ln_1p() * min_layer_cost as f64) as i32;
             if state.layer != target.layer {
                 h += self.via_cost;
             }
