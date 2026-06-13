@@ -19,6 +19,46 @@ pub const ORTHO_COST: i32 = 1000;
 pub const DIAG_COST: i32 = 1414; // sqrt(2) * 1000
 pub const DEFAULT_TURN_COST: i32 = 1000;  // Default penalty for changing direction (encourages straighter paths)
 
+/// Cumulative straight-segment cost for a segment of the given length.
+///
+/// This is a cheap piecewise linear approximation of the old logarithmic
+/// curve. Short runs stay expensive, then the marginal cost falls off as the
+/// run gets longer, which keeps the same routing bias without using `log2`.
+#[inline]
+pub fn logarithmic_segment_cost(distance_units: i32) -> i32 {
+    if distance_units <= 0 {
+        return 0;
+    }
+
+    let distance_mm = distance_units as f64 / ORTHO_COST as f64;
+
+    const KNEE_1_MM: f64 = 0.1;
+    const KNEE_2_MM: f64 = 0.5;
+    const KNEE_3_MM: f64 = 2.0;
+
+    const SLOPE_1: f64 = 10_000.0;
+    const SLOPE_2: f64 = 4_000.0;
+    const SLOPE_3: f64 = 1_200.0;
+    const SLOPE_4: f64 = 300.0;
+
+    if distance_mm <= KNEE_1_MM {
+        return (distance_mm * SLOPE_1) as i32;
+    }
+
+    let cost_at_knee_1 = KNEE_1_MM * SLOPE_1;
+    if distance_mm <= KNEE_2_MM {
+        return (cost_at_knee_1 + (distance_mm - KNEE_1_MM) * SLOPE_2) as i32;
+    }
+
+    let cost_at_knee_2 = cost_at_knee_1 + (KNEE_2_MM - KNEE_1_MM) * SLOPE_2;
+    if distance_mm <= KNEE_3_MM {
+        return (cost_at_knee_2 + (distance_mm - KNEE_2_MM) * SLOPE_3) as i32;
+    }
+
+    let cost_at_knee_3 = cost_at_knee_2 + (KNEE_3_MM - KNEE_2_MM) * SLOPE_3;
+    (cost_at_knee_3 + (distance_mm - KNEE_3_MM) * SLOPE_4) as i32
+}
+
 /// Pack (gx, gy) into a single u64 for fast hashing
 #[inline]
 pub fn pack_xy(gx: i32, gy: i32) -> u64 {
