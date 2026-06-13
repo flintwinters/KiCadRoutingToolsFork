@@ -13,32 +13,35 @@ from routing_config import GridRouteConfig, GridCoord
 from bresenham_utils import walk_line
 
 # Module-level cache for pre-computed proximity offset tables
-# Key: (radius_grid, cost_grid) -> List of (ex, ey, cost) tuples
+# Key: (radius_grid, delta_grid) -> List of (ex, ey, scale) tuples
 _proximity_offset_cache: Dict[Tuple[int, int], List[Tuple[int, int, int]]] = {}
 
 
-def _get_proximity_offsets(radius_grid: int, cost_grid: int) -> List[Tuple[int, int, int]]:
-    """Get pre-computed proximity offsets and costs for a given radius.
+def _get_proximity_offsets(radius_grid: int, delta_grid: int) -> List[Tuple[int, int, int]]:
+    """Get pre-computed proximity offsets and multiplicative scales for a given radius.
 
-    Returns a list of (ex, ey, cost) tuples for all grid cells within the radius.
+    Returns a list of (ex, ey, scale) tuples for all grid cells within the radius.
     Uses caching to avoid recomputing the same table multiple times.
     """
-    cache_key = (radius_grid, cost_grid)
+    cache_key = (radius_grid, delta_grid)
     if cache_key in _proximity_offset_cache:
         return _proximity_offset_cache[cache_key]
 
     offsets = []
     radius_sq = radius_grid * radius_grid
+    min_scale_grid = 100
+    max_scale_grid = 10000
 
     for ex in range(-radius_grid, radius_grid + 1):
         for ey in range(-radius_grid, radius_grid + 1):
             dist_sq = ex * ex + ey * ey
             if dist_sq <= radius_sq:
                 dist = dist_sq ** 0.5
-                # Use exact same formula as original to avoid floating-point differences
+                # Use exact same falloff shape as original, but store a multiplier.
                 proximity = 1.0 - (dist / radius_grid) if radius_grid > 0 else 1.0
-                cost = int(proximity * cost_grid)
-                offsets.append((ex, ey, cost))
+                scale = int(round(1000 - proximity * delta_grid))
+                scale = max(min_scale_grid, min(max_scale_grid, scale))
+                offsets.append((ex, ey, scale))
 
     _proximity_offset_cache[cache_key] = offsets
     return offsets
@@ -125,7 +128,7 @@ def compute_track_proximity_for_net(pcb_data: PCBData, net_id: int, config: Grid
                                      layer_map: Dict[str, int]) -> np.ndarray:
     """Compute track proximity costs for a single net's segments.
 
-    Returns a numpy array with columns [layer, gx, gy, cost] for efficient storage and batch merge.
+    Returns a numpy array with columns [layer, gx, gy, scale] for efficient storage and batch merge.
     This allows incremental updates: compute once when route succeeds, remove when ripped up.
 
     Args:
@@ -135,20 +138,23 @@ def compute_track_proximity_for_net(pcb_data: PCBData, net_id: int, config: Grid
         layer_map: Mapping of layer names to layer indices
 
     Returns:
-        numpy array of shape (N, 4) with columns [layer, gx, gy, cost], dtype int32
+        numpy array of shape (N, 4) with columns [layer, gx, gy, scale], dtype int32
     """
-    # Use dict internally for efficient max tracking, convert to numpy at end
-    result: Dict[Tuple[int, int, int], int] = {}  # (layer, gx, gy) -> cost
+    # Use dict internally for efficient strongest-effect tracking, convert to numpy at end
+    result: Dict[Tuple[int, int, int], int] = {}  # (layer, gx, gy) -> scale
 
-    if config.track_proximity_distance <= 0 or config.track_proximity_cost <= 0:
+    if config.track_proximity_distance <= 0:
         return np.empty((0, 4), dtype=np.int32)  # Feature disabled
 
     coord = GridCoord(config.grid_step)
     radius_grid = coord.to_grid_dist(config.track_proximity_distance)
-    cost_grid = config.cell_cost(config.track_proximity_cost)
+    if config.track_proximity_cost == 0:
+        return np.empty((0, 4), dtype=np.int32)  # Feature disabled
+
+    delta_grid = int(round(config.track_proximity_cost * 1000))
 
     # Get pre-computed offset table (cached)
-    offsets = _get_proximity_offsets(radius_grid, cost_grid)
+    offsets = _get_proximity_offsets(radius_grid, delta_grid)
 
     # Sample every ~1mm along segments (not every grid step) for performance
     sample_interval = max(1, int(1.0 / config.grid_step))
@@ -177,12 +183,18 @@ def compute_track_proximity_for_net(pcb_data: PCBData, net_id: int, config: Grid
         while True:
             # Only process every sample_interval'th point
             if step_count % sample_interval == 0:
-                # Add proximity costs using pre-computed offset table
-                for ex, ey, cost in offsets:
+                # Add proximity scales using pre-computed offset table
+                for ex, ey, scale in offsets:
                     key = (layer_idx, gx + ex, gy + ey)
-                    # Store max cost at each cell
-                    if key not in result or cost > result[key]:
-                        result[key] = cost
+                    # Store the strongest effect at each cell.
+                    if key not in result:
+                        result[key] = scale
+                    else:
+                        current = result[key]
+                        current_dev = abs(current - 1000)
+                        new_dev = abs(scale - 1000)
+                        if new_dev > current_dev or (new_dev == current_dev and scale < current):
+                            result[key] = scale
 
             if gx == gx2 and gy == gy2:
                 break
@@ -200,7 +212,7 @@ def compute_track_proximity_for_net(pcb_data: PCBData, net_id: int, config: Grid
     if not result:
         return np.empty((0, 4), dtype=np.int32)
 
-    arr = np.array([[layer, gx, gy, cost] for (layer, gx, gy), cost in result.items()], dtype=np.int32)
+    arr = np.array([[layer, gx, gy, scale] for (layer, gx, gy), scale in result.items()], dtype=np.int32)
     return arr
 
 
@@ -210,7 +222,7 @@ def merge_track_proximity_costs(obstacles: GridObstacleMap,
 
     Args:
         obstacles: The obstacle map to add costs to
-        per_net_costs: Dict of net_id -> numpy array with columns [layer, gx, gy, cost]
+        per_net_costs: Dict of net_id -> numpy array with columns [layer, gx, gy, scale]
     """
     # Concatenate all arrays for efficient batch processing
     arrays_to_merge = [arr for arr in per_net_costs.values() if len(arr) > 0]
@@ -307,7 +319,7 @@ def add_track_proximity_costs(obstacles: GridObstacleMap, pcb_data: PCBData,
     Penalizes routing near existing tracks with linear falloff from max cost at track
     to zero at track_proximity_distance.
     """
-    if config.track_proximity_distance <= 0 or config.track_proximity_cost <= 0:
+    if config.track_proximity_distance <= 0:
         return  # Feature disabled
 
     # Compute and merge costs for all routed nets
