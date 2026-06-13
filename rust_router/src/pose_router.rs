@@ -170,9 +170,10 @@ impl PoseRouter {
                 let neighbor_key = neighbor.as_key();
 
                 if !closed.contains(&neighbor_key) {
-                    let move_cost = if dx != 0 && dy != 0 { DIAG_COST } else { ORTHO_COST };
-                    let proximity_cost = obstacles.get_stub_proximity_cost(nx, ny)
-                        + obstacles.get_layer_proximity_cost(nx, ny, current.layer as usize);
+                    let base_move_cost = if dx != 0 && dy != 0 { DIAG_COST } else { ORTHO_COST };
+                    let layer_proximity_scale = obstacles.get_layer_proximity_cost(nx, ny, current.layer as usize);
+                    let move_cost = (base_move_cost as i64 * layer_proximity_scale as i64 / 1000) as i32;
+                    let proximity_cost = obstacles.get_stub_proximity_cost(nx, ny);
                     let attraction_bonus = obstacles.get_cross_layer_attraction(
                         nx, ny, current.layer as usize,
                         self.vertical_attraction_radius, self.vertical_attraction_bonus);
@@ -233,9 +234,10 @@ impl PoseRouter {
 
                         if !closed.contains(&neighbor_key) {
                             // Cost = movement + turn arc cost
-                            let move_cost = if dx != 0 && dy != 0 { DIAG_COST } else { ORTHO_COST };
-                            let proximity_cost = obstacles.get_stub_proximity_cost(nx, ny)
-                                + obstacles.get_layer_proximity_cost(nx, ny, current.layer as usize);
+                            let base_move_cost = if dx != 0 && dy != 0 { DIAG_COST } else { ORTHO_COST };
+                            let layer_proximity_scale = obstacles.get_layer_proximity_cost(nx, ny, current.layer as usize);
+                            let move_cost = (base_move_cost as i64 * layer_proximity_scale as i64 / 1000) as i32;
+                            let proximity_cost = obstacles.get_stub_proximity_cost(nx, ny);
                             let attraction_bonus = obstacles.get_cross_layer_attraction(
                                 nx, ny, current.layer as usize,
                                 self.vertical_attraction_radius, self.vertical_attraction_bonus);
@@ -481,9 +483,10 @@ impl PoseRouter {
                 let neighbor_key = neighbor.as_key();
 
                 if !closed.contains(&neighbor_key) {
-                    let move_cost = if dx != 0 && dy != 0 { DIAG_COST } else { ORTHO_COST };
-                    let proximity_cost = obstacles.get_stub_proximity_cost(nx, ny)
-                        + obstacles.get_layer_proximity_cost(nx, ny, current.layer as usize);
+                    let base_move_cost = if dx != 0 && dy != 0 { DIAG_COST } else { ORTHO_COST };
+                    let layer_proximity_scale = obstacles.get_layer_proximity_cost(nx, ny, current.layer as usize);
+                    let move_cost = (base_move_cost as i64 * layer_proximity_scale as i64 / 1000) as i32;
+                    let proximity_cost = obstacles.get_stub_proximity_cost(nx, ny);
                     let attraction_bonus = obstacles.get_cross_layer_attraction(
                         nx, ny, current.layer as usize,
                         self.vertical_attraction_radius, self.vertical_attraction_bonus);
@@ -534,9 +537,10 @@ impl PoseRouter {
                     let neighbor_key = neighbor.as_key();
 
                     if !closed.contains(&neighbor_key) {
-                        let move_cost = if dx != 0 && dy != 0 { DIAG_COST } else { ORTHO_COST };
-                        let proximity_cost = obstacles.get_stub_proximity_cost(nx, ny)
-                            + obstacles.get_layer_proximity_cost(nx, ny, current.layer as usize);
+                        let base_move_cost = if dx != 0 && dy != 0 { DIAG_COST } else { ORTHO_COST };
+                        let layer_proximity_scale = obstacles.get_layer_proximity_cost(nx, ny, current.layer as usize);
+                        let move_cost = (base_move_cost as i64 * layer_proximity_scale as i64 / 1000) as i32;
+                        let proximity_cost = obstacles.get_stub_proximity_cost(nx, ny);
                         let attraction_bonus = obstacles.get_cross_layer_attraction(
                             nx, ny, current.layer as usize,
                             self.vertical_attraction_radius, self.vertical_attraction_bonus);
