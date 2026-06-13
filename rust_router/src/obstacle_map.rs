@@ -18,7 +18,7 @@ pub struct GridObstacleMap {
     pub blocked_vias: FxHashMap<u64, u16>,
     /// Stub proximity costs: (gx, gy) -> cost
     pub stub_proximity: FxHashMap<u64, i32>,
-    /// Layer-specific proximity costs (for track proximity on same layer)
+    /// Layer-specific proximity scales (1000 = neutral, <1000 cheaper, >1000 more expensive)
     pub layer_proximity_costs: Vec<FxHashMap<u64, i32>>,
     /// Number of layers
     #[pyo3(get)]
@@ -465,50 +465,60 @@ impl GridObstacleMap {
         self.stub_proximity.get(&pack_xy(gx, gy)).copied().unwrap_or(0)
     }
 
-    /// Set layer-specific proximity cost (for track proximity on same layer)
-    pub fn set_layer_proximity(&mut self, gx: i32, gy: i32, layer: usize, cost: i32) {
-        if layer < self.num_layers && cost != 0 {
+    /// Set layer-specific proximity scale (for track proximity on same layer)
+    pub fn set_layer_proximity(&mut self, gx: i32, gy: i32, layer: usize, scale: i32) {
+        if layer < self.num_layers && scale > 0 {
             let key = pack_xy(gx, gy);
             let entry = self.layer_proximity_costs[layer].entry(key).or_insert(0);
+            let neutral = 1000;
             if *entry == 0 {
-                *entry = cost;
-            } else if cost.abs() >= entry.abs() {
-                *entry = cost;
+                *entry = scale;
+            } else {
+                let current_dev = (*entry - neutral).abs();
+                let new_dev = (scale - neutral).abs();
+                if new_dev > current_dev || (new_dev == current_dev && scale < *entry) {
+                    *entry = scale;
+                }
             }
         }
     }
 
-    /// Batch set layer proximity costs from numpy array
-    /// Array should have shape (N, 4) with columns [layer, gx, gy, cost]
+    /// Batch set layer proximity scales from numpy array
+    /// Array should have shape (N, 4) with columns [layer, gx, gy, scale]
     pub fn set_layer_proximity_batch(&mut self, costs: PyReadonlyArray2<i32>) {
         let arr = costs.as_array();
         for row in arr.rows() {
             let layer = row[0] as usize;
             let gx = row[1];
             let gy = row[2];
-            let cost = row[3];
-            if layer < self.num_layers && cost != 0 {
+            let scale = row[3];
+            if layer < self.num_layers && scale > 0 {
                 let key = pack_xy(gx, gy);
                 let entry = self.layer_proximity_costs[layer].entry(key).or_insert(0);
+                let neutral = 1000;
                 if *entry == 0 {
-                    *entry = cost;
-                } else if cost.abs() >= entry.abs() {
-                    *entry = cost;
+                    *entry = scale;
+                } else {
+                    let current_dev = (*entry - neutral).abs();
+                    let new_dev = (scale - neutral).abs();
+                    if new_dev > current_dev || (new_dev == current_dev && scale < *entry) {
+                        *entry = scale;
+                    }
                 }
             }
         }
     }
 
-    /// Get layer-specific proximity cost
+    /// Get layer-specific proximity scale
     #[inline]
     pub fn get_layer_proximity_cost(&self, gx: i32, gy: i32, layer: usize) -> i32 {
         if layer >= self.num_layers {
-            return 0;
+            return 1000;
         }
         self.layer_proximity_costs[layer]
             .get(&pack_xy(gx, gy))
             .copied()
-            .unwrap_or(0)
+            .unwrap_or(1000)
     }
 
     /// Clear layer-specific proximity costs
