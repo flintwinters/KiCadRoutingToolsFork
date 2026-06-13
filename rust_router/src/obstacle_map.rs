@@ -467,10 +467,14 @@ impl GridObstacleMap {
 
     /// Set layer-specific proximity cost (for track proximity on same layer)
     pub fn set_layer_proximity(&mut self, gx: i32, gy: i32, layer: usize, cost: i32) {
-        if layer < self.num_layers && cost > 0 {
+        if layer < self.num_layers && cost != 0 {
             let key = pack_xy(gx, gy);
             let entry = self.layer_proximity_costs[layer].entry(key).or_insert(0);
-            *entry = (*entry).max(cost);
+            if *entry == 0 {
+                *entry = cost;
+            } else if cost.abs() >= entry.abs() {
+                *entry = cost;
+            }
         }
     }
 
@@ -483,10 +487,14 @@ impl GridObstacleMap {
             let gx = row[1];
             let gy = row[2];
             let cost = row[3];
-            if layer < self.num_layers && cost > 0 {
+            if layer < self.num_layers && cost != 0 {
                 let key = pack_xy(gx, gy);
                 let entry = self.layer_proximity_costs[layer].entry(key).or_insert(0);
-                *entry = (*entry).max(cost);
+                if *entry == 0 {
+                    *entry = cost;
+                } else if cost.abs() >= entry.abs() {
+                    *entry = cost;
+                }
             }
         }
     }
