@@ -5,7 +5,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::BinaryHeap;
 
 use crate::obstacle_map::GridObstacleMap;
-use crate::types::{GridState, OpenEntry, DIRECTIONS, ORTHO_COST, DIAG_COST, DEFAULT_TURN_COST};
+use crate::types::{GridState, OpenEntry, DIRECTIONS, ORTHO_COST, DIAG_COST, DEFAULT_TURN_COST, logarithmic_segment_cost};
 
 /// Search state snapshot for visualization
 #[pyclass]
@@ -51,7 +51,7 @@ pub struct VisualRouter {
     vertical_attraction_radius: i32,  // Grid units for cross-layer attraction lookup (0 = disabled)
     vertical_attraction_bonus: i32,   // Cost reduction for positions aligned with other-layer tracks
     layer_costs: Vec<i32>,  // Per-layer cost multipliers (1000 = 1.0x, 1500 = 1.5x penalty)
-    log_distance_heuristic: bool,  // Use logarithmic compression for remaining distance in the heuristic
+    log_distance_heuristic: bool,  // Enable logarithmic straight-segment cost shaping in g-cost
     proximity_heuristic_cost: i32,  // Expected proximity cost per grid step (added to heuristic)
     // Search state
     open_set: BinaryHeap<OpenEntry>,
@@ -63,6 +63,7 @@ pub struct VisualRouter {
     max_iterations: u32,
     target_set: FxHashSet<u64>,
     target_states: Vec<GridState>,
+    run_lengths: FxHashMap<u64, i32>,
     // Result
     found: bool,
     final_path: Option<Vec<(i32, i32, u8)>>,
@@ -98,6 +99,7 @@ impl VisualRouter {
             max_iterations: 0,
             target_set: FxHashSet::default(),
             target_states: Vec::new(),
+            run_lengths: FxHashMap::default(),
             found: false,
             final_path: None,
             cells_expanded: 0,
@@ -123,6 +125,7 @@ impl VisualRouter {
         self.max_iterations = max_iterations;
         self.found = false;
         self.final_path = None;
+        self.run_lengths.clear();
         self.cells_expanded = 0;
         self.duplicate_skips = 0;
         self.cells_pushed = 0;
@@ -156,6 +159,7 @@ impl VisualRouter {
             });
             self.counter += 1;
             self.g_costs.insert(key, initial_g);
+            self.run_lengths.insert(key, 0);
         }
     }
 
@@ -230,9 +234,15 @@ impl VisualRouter {
                 }
 
                 let base_move_cost = if dx != 0 && dy != 0 { DIAG_COST } else { ORTHO_COST };
+                let segment_dist = if dx != 0 && dy != 0 { DIAG_COST } else { ORTHO_COST };
                 // Apply layer cost multiplier (1000 = 1.0x, 1500 = 1.5x, etc.)
                 let layer_multiplier = self.layer_costs.get(current.layer as usize).copied().unwrap_or(1000);
-                let move_cost = (base_move_cost as i64 * layer_multiplier as i64 / 1000) as i32;
+                let layer_proximity_scale = obstacles.get_layer_proximity_cost(ngx, ngy, current.layer as usize);
+                let move_cost = (base_move_cost as i64
+                    * layer_multiplier as i64
+                    * layer_proximity_scale as i64
+                    / 1000
+                    / 1000) as i32;
                 // Add turn cost if direction changes (encourages straighter paths)
                 let turn_cost = match prev_direction {
                     Some((pdx, pdy)) if pdx != 0 || pdy != 0 => {
@@ -240,19 +250,31 @@ impl VisualRouter {
                     }
                     _ => 0, // No previous direction (source node or via)
                 };
+                let continues_straight = turn_cost == 0
+                    && matches!(prev_direction, Some((pdx, pdy)) if pdx != 0 || pdy != 0);
+                let current_run_length = self.run_lengths.get(&current_key).copied().unwrap_or(0);
+                let previous_segment_length = if continues_straight { current_run_length } else { 0 };
+                let new_segment_length = previous_segment_length + segment_dist;
+                let segment_cost = if self.log_distance_heuristic {
+                    let prev_cost = logarithmic_segment_cost(previous_segment_length);
+                    let next_cost = logarithmic_segment_cost(new_segment_length);
+                    ((next_cost - prev_cost) as i64 * layer_multiplier as i64 / 1000) as i32
+                } else {
+                    0
+                };
                 // Stub and layer proximity costs
-                let proximity_cost = obstacles.get_stub_proximity_cost(ngx, ngy)
-                    + obstacles.get_layer_proximity_cost(ngx, ngy, current.layer as usize);
+                let proximity_cost = obstacles.get_stub_proximity_cost(ngx, ngy);
                 // Subtract attraction bonus for positions aligned with tracks on other layers
                 let attraction_bonus = obstacles.get_cross_layer_attraction(
                     ngx, ngy, current.layer as usize,
                     self.vertical_attraction_radius, self.vertical_attraction_bonus);
-                let new_g = g + move_cost + turn_cost + proximity_cost - attraction_bonus;
+                let new_g = g + move_cost + segment_cost + turn_cost + proximity_cost - attraction_bonus;
 
                 let existing_g = self.g_costs.get(&neighbor_key).copied().unwrap_or(i32::MAX);
                 if new_g < existing_g {
                     self.g_costs.insert(neighbor_key, new_g);
                     self.parents.insert(neighbor_key, current_key);
+                    self.run_lengths.insert(neighbor_key, new_segment_length);
                     let h = self.heuristic_to_targets(&neighbor);
                     let f = new_g + h;
                     self.open_set.push(OpenEntry {
@@ -288,21 +310,23 @@ impl VisualRouter {
                     // Use zero cost for free via positions (through-hole pads on same net)
                     let is_free = obstacles.is_free_via(current.gx, current.gy);
                     let via_cost = if is_free { 0 } else { self.via_cost };
-                    let proximity_cost = (obstacles.get_stub_proximity_cost(current.gx, current.gy)
-                        + obstacles.get_layer_proximity_cost(current.gx, current.gy, layer as usize))
+                    let layer_proximity_scale = obstacles.get_layer_proximity_cost(current.gx, current.gy, layer as usize);
+                    let proximity_cost = obstacles.get_stub_proximity_cost(current.gx, current.gy)
                         * self.via_proximity_cost;
                     // Layer transition cost: penalize switching TO expensive layers, discount switching to cheaper
                     let current_layer_cost = self.layer_costs.get(current.layer as usize).copied().unwrap_or(1000);
                     let dest_layer_cost = self.layer_costs.get(layer as usize).copied().unwrap_or(1000);
                     let layer_transition_cost = dest_layer_cost - current_layer_cost;
                     // Combined via cost can be as low as 0 when switching to a much cheaper layer
-                    let combined_via_cost = (via_cost + layer_transition_cost).max(0);
+                    let combined_via_cost = (((via_cost + layer_transition_cost).max(0) as i64)
+                        * layer_proximity_scale as i64 / 1000) as i32;
                     let new_g = g + combined_via_cost + proximity_cost;
 
                     let existing_g = self.g_costs.get(&neighbor_key).copied().unwrap_or(i32::MAX);
                     if new_g < existing_g {
                         self.g_costs.insert(neighbor_key, new_g);
                         self.parents.insert(neighbor_key, current_key);
+                        self.run_lengths.insert(neighbor_key, 0);
                         let h = self.heuristic_to_targets(&neighbor);
                         let f = new_g + h;
                         self.open_set.push(OpenEntry {
@@ -363,15 +387,7 @@ impl VisualRouter {
             let diag = dx.min(dy);
             let orth = (dx - dy).abs();
             let base_dist = diag * DIAG_COST + orth * ORTHO_COST;
-            let mut h = if self.log_distance_heuristic {
-                // Compress remaining distance logarithmically so long routes do not
-                // grow linearly in the heuristic. base_dist is in 0.001mm units.
-                let distance_mm = base_dist as f64 / 1000.0;
-                ((distance_mm + 1.0).log2() * min_layer_cost as f64) as i32
-            } else {
-                // Legacy linear distance heuristic.
-                (base_dist as i64 * min_layer_cost as i64 / 1000) as i32
-            };
+            let mut h = (base_dist as i64 * min_layer_cost as i64 / 1000) as i32;
             if state.layer != target.layer {
                 h += self.via_cost;
             }
