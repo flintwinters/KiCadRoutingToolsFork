@@ -36,6 +36,8 @@ class GridRouteConfig:
     via_drill: float = 0.2  # mm via drill
     grid_step: float = 0.1  # mm grid resolution
     via_cost: int = 50  # grid steps equivalent penalty for via
+    via_expense_thresh: int = 2  # vias per net allowed at base cost before surcharge applies
+    via_expense_amnt: int = 0  # extra via cost after threshold is exceeded
     layers: List[str] = field(default_factory=lambda: ['F.Cu', 'B.Cu'])
     max_iterations: int = 200000
     max_probe_iterations: int = 5000  # Quick probe per direction to detect stuck routes
@@ -61,7 +63,7 @@ class GridRouteConfig:
     max_setback_angle: float = 45.0  # Maximum angle (degrees) for setback position search
     track_proximity_distance: float = 2.0  # mm - radius around routed tracks to penalize (same layer)
     stub_layer_swap: bool = True  # Enable stub layer switching optimization
-    track_proximity_cost: float = 0.0  # mm equivalent cost (0 = disabled)
+    track_proximity_cost: float = 0.0  # mm equivalent cost (negative values allowed)
     target_swap_crossing_penalty: float = 1000.0  # Penalty for crossing assignments in target swap
     crossing_layer_check: bool = True  # Only count crossings when routes share a layer
     routing_clearance_margin: float = 1.0  # Multiplier on track-via clearance (1.0 = minimum DRC)
@@ -101,7 +103,7 @@ class GridRouteConfig:
     power_net_widths: Dict[int, float] = field(default_factory=dict)  # net_id -> width in mm
     # Layer cost weights - prefer certain layers over others (1.0 = normal, 1.5 = 50% more expensive)
     layer_costs: List[float] = field(default_factory=list)  # Per-layer cost multipliers
-    # Heuristic distance shaping - if True, use log-scaled remaining distance in the A* heuristic
+    # If True, add logarithmic straight-segment cost shaping in the A* path cost.
     log_distance_heuristic: bool = True
     # Debug options
     collect_stats: bool = False  # Collect A* search statistics for debugging
