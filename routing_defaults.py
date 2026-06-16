@@ -16,6 +16,8 @@ GRID_STEP = 0.1  # mm
 
 # Cost parameters
 VIA_COST = 50
+VIA_EXPENSE_THRESH = 2
+VIA_EXPENSE_AMNT = 0
 VIA_PROXIMITY_COST = 10
 TURN_COST = 1000
 DIAGONAL_MOVE_PENALTY = 50
@@ -146,6 +148,8 @@ PARAM_RANGES = {
     'via_drill': {'min': 0.1, 'max': 1.5, 'inc': 0.05, 'digits': 3},
     'grid_step': {'min': 0.01, 'max': 1.0, 'inc': 0.01, 'digits': 3},
     'via_cost': {'min': 1, 'max': 1000},
+    'via_expense_thresh': {'min': 0, 'max': 20, 'inc': 1},
+    'via_expense_amnt': {'min': 0, 'max': 1000, 'inc': 1},
     'max_iterations': {'min': 1000, 'max': 100000000},
     'heuristic_weight': {'min': 1.0, 'max': 10.0, 'inc': 0.1, 'digits': 1},
     'proximity_heuristic_factor': {'min': 0.0, 'max': 0.2, 'inc': 0.01, 'digits': 2},
