@@ -427,7 +427,38 @@ def _probe_route_with_frontier(
     second_reached_max = second_probe_iters >= probe_iterations
 
     if not (first_reached_max and second_reached_max):
-        # At least one probe didn't reach max - that direction is stuck, skip full search
+        # If one direction kept searching until the probe limit, it may still route
+        # successfully. Only the short direction is proven stuck.
+        if first_reached_max or second_reached_max:
+            if first_reached_max:
+                print(f"{print_prefix}Probe: {first_label}={first_probe_iters}, "
+                      f"{second_label} stuck ({second_probe_iters} < {probe_iterations}); "
+                      f"trying {first_label} with full iterations...")
+                path, full_iters, full_blocked = router.route_with_frontier(
+                    obstacles, forward_sources, forward_targets, config.max_iterations,
+                    track_margin=track_margin)
+                first_total_iters += full_iters
+                total_iterations += full_iters
+                if path is not None:
+                    forward_blocked = []
+                    fwd_iters, bwd_iters = get_fwd_bwd_iters()
+                    return path, total_iterations, forward_blocked, backward_blocked, False, fwd_iters, bwd_iters
+                forward_blocked = full_blocked
+            else:
+                print(f"{print_prefix}Probe: {second_label}={second_probe_iters}, "
+                      f"{first_label} stuck ({first_probe_iters} < {probe_iterations}); "
+                      f"trying {second_label} with full iterations...")
+                path, full_iters, full_blocked = router.route_with_frontier(
+                    obstacles, forward_targets, forward_sources, config.max_iterations,
+                    track_margin=track_margin)
+                second_total_iters += full_iters
+                total_iterations += full_iters
+                if path is not None:
+                    backward_blocked = []
+                    fwd_iters, bwd_iters = get_fwd_bwd_iters()
+                    return path, total_iterations, forward_blocked, backward_blocked, True, fwd_iters, bwd_iters
+                backward_blocked = full_blocked
+
         if not first_reached_max and not second_reached_max:
             print(f"{print_prefix}Both directions stuck ({first_label}={first_probe_iters}, {second_label}={second_probe_iters} < {probe_iterations})")
             _diagnose_blocked_start(obstacles, forward_sources, first_label, print_prefix, track_margin,
@@ -481,6 +512,26 @@ def _probe_route_with_frontier(
     return None, total_iterations, forward_blocked, backward_blocked, False, fwd_iters, bwd_iters
 
 
+def _add_bga_endpoint_allowance(obstacles, endpoints: List[Tuple[int, int, int]],
+                                radius: int = 10) -> None:
+    """Allow endpoints to start/end inside BGA exclusion zones."""
+    for gx, gy, _ in endpoints:
+        for dx in range(-radius, radius + 1):
+            for dy in range(-radius, radius + 1):
+                obstacles.add_allowed_cell(gx + dx, gy + dy)
+
+
+def _add_source_target_escape_cells(obstacles, endpoints: List[Tuple[int, int, int]],
+                                    config: GridRouteConfig) -> None:
+    """Allow routing to leave dense endpoint pads before normal clearance applies."""
+    coord = GridCoord(config.grid_step)
+    radius = max(1, coord.to_grid_dist(config.track_width + config.clearance))
+    for gx, gy, layer in endpoints:
+        for dx in range(-radius, radius + 1):
+            for dy in range(-radius, radius + 1):
+                obstacles.add_source_target_cell(gx + dx, gy + dy, layer)
+
+
 def route_net(pcb_data: PCBData, net_id: int, config: GridRouteConfig,
               unrouted_stubs: Optional[List[Tuple[float, float]]] = None) -> Optional[dict]:
     """Route a single net using the Rust router."""
@@ -516,19 +567,9 @@ def route_net(pcb_data: PCBData, net_id: int, config: GridRouteConfig,
     # Build obstacles
     obstacles = build_obstacle_map(pcb_data, config, net_id, unrouted_stubs)
 
-    # Add source and target positions as allowed cells to override BGA zone blocking
-    # This only affects BGA zone blocking, not regular obstacle blocking (tracks, stubs, pads)
-    allow_radius = 10
-    for gx, gy, _ in sources_grid + targets_grid:
-        for dx in range(-allow_radius, allow_radius + 1):
-            for dy in range(-allow_radius, allow_radius + 1):
-                obstacles.add_allowed_cell(gx + dx, gy + dy)
-
-    # Mark exact source/target cells so routing can start/end there even if blocked by
-    # adjacent track expansion (but NOT blocked by BGA zones - use allowed_cells for that)
-    # NOTE: Must pass layer to only allow override on the specific layer of the endpoint
-    for gx, gy, layer in sources_grid + targets_grid:
-        obstacles.add_source_target_cell(gx, gy, layer)
+    endpoint_cells = sources_grid + targets_grid
+    _add_bga_endpoint_allowance(obstacles, endpoint_cells)
+    _add_source_target_escape_cells(obstacles, endpoint_cells, config)
 
     # Calculate vertical attraction parameters
     attraction_radius_grid = coord.to_grid_dist(config.vertical_attraction_radius) if config.vertical_attraction_radius > 0 else 0
@@ -790,19 +831,9 @@ def route_net_with_obstacles(pcb_data: PCBData, net_id: int, config: GridRouteCo
     else:
         prox_check_targets = targets_grid
 
-    # Add source and target positions as allowed cells to override BGA zone blocking
-    # This only affects BGA zone blocking, not regular obstacle blocking (tracks, stubs, pads)
-    allow_radius = 10
-    for gx, gy, _ in sources_grid + targets_grid:
-        for dx in range(-allow_radius, allow_radius + 1):
-            for dy in range(-allow_radius, allow_radius + 1):
-                obstacles.add_allowed_cell(gx + dx, gy + dy)
-
-    # Mark exact source/target cells so routing can start/end there even if blocked by
-    # adjacent track expansion (but NOT blocked by BGA zones - use allowed_cells for that)
-    # NOTE: Must pass layer to only allow override on the specific layer of the endpoint
-    for gx, gy, layer in sources_grid + targets_grid:
-        obstacles.add_source_target_cell(gx, gy, layer)
+    endpoint_cells = sources_grid + targets_grid
+    _add_bga_endpoint_allowance(obstacles, endpoint_cells)
+    _add_source_target_escape_cells(obstacles, endpoint_cells, config)
 
     # Calculate vertical attraction parameters
     attraction_radius_grid = coord.to_grid_dist(config.vertical_attraction_radius) if config.vertical_attraction_radius > 0 else 0
@@ -1377,16 +1408,9 @@ def route_net_with_visualization(pcb_data: PCBData, net_id: int, config: GridRou
     else:
         prox_check_targets = targets_grid
 
-    # Add source and target positions as allowed cells to override BGA zone blocking
-    allow_radius = 10
-    for gx, gy, _ in sources_grid + targets_grid:
-        for dx in range(-allow_radius, allow_radius + 1):
-            for dy in range(-allow_radius, allow_radius + 1):
-                obstacles.add_allowed_cell(gx + dx, gy + dy)
-
-    # Mark exact source/target cells so routing can start/end there
-    for gx, gy, layer in sources_grid + targets_grid:
-        obstacles.add_source_target_cell(gx, gy, layer)
+    endpoint_cells = sources_grid + targets_grid
+    _add_bga_endpoint_allowance(obstacles, endpoint_cells)
+    _add_source_target_escape_cells(obstacles, endpoint_cells, config)
 
     # Check which proximity zones the stub free ends are in for precise heuristic estimate
     src_in_stub = any(obstacles.get_stub_proximity_cost(gx, gy) > 0 for gx, gy, _ in prox_check_sources)
@@ -1746,9 +1770,7 @@ def route_multipoint_main(
     else:
         targets = [(pad_b[0], pad_b[1], pad_b[2])]
 
-    # Mark source/target cells
-    for gx, gy, layer in sources + targets:
-        obstacles.add_source_target_cell(gx, gy, layer)
+    _add_source_target_escape_cells(obstacles, sources + targets, config)
 
     # Get stub free ends for proximity zone checking (consistent with route_net)
     free_end_sources, free_end_targets, _ = get_net_endpoints(pcb_data, net_id, config, use_stub_free_ends=True)
@@ -2115,16 +2137,10 @@ def route_multipoint_taps(
             # SMD pad or specific layer - use the layer from pad_info
             targets = [(tgt_gx, tgt_gy, tgt_pad[2])]
 
-        # Mark source/target cells
-        for gx, gy, layer in sources + targets:
-            obstacles.add_source_target_cell(gx, gy, layer)
+        _add_source_target_escape_cells(obstacles, sources + targets, config)
 
         # Add allowed cells around target to escape blocked areas
-        allow_radius = 5
-        tgt_gx, tgt_gy = tgt_pad[0], tgt_pad[1]
-        for dx in range(-allow_radius, allow_radius + 1):
-            for dy in range(-allow_radius, allow_radius + 1):
-                obstacles.add_allowed_cell(tgt_gx + dx, tgt_gy + dy)
+        _add_bga_endpoint_allowance(obstacles, targets, radius=5)
 
         # Check which proximity zones the endpoints are in for precise heuristic estimate
         src_in_stub = any(obstacles.get_stub_proximity_cost(gx, gy) > 0 for gx, gy, _ in sources)
