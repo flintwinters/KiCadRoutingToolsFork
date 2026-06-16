@@ -111,6 +111,8 @@ def batch_route_diff_pairs(input_file: str, output_file: str, net_names: List[st
                 via_drill: float = 0.2,
                 grid_step: float = defaults.GRID_STEP,
                 via_cost: int = defaults.VIA_COST,
+                via_expense_thresh: int = defaults.VIA_EXPENSE_THRESH,
+                via_expense_amnt: int = defaults.VIA_EXPENSE_AMNT,
                 max_iterations: int = defaults.MAX_ITERATIONS,
                 max_probe_iterations: int = defaults.MAX_PROBE_ITERATIONS,
                 heuristic_weight: float = defaults.HEURISTIC_WEIGHT,
@@ -185,6 +187,8 @@ def batch_route_diff_pairs(input_file: str, output_file: str, net_names: List[st
         net_names: List of net names to route (all treated as differential pairs)
         layers: List of copper layers to route on
         diff_pair_gap: Gap between P and N traces of differential pairs in mm (default: 0.101)
+        via_expense_thresh: Number of vias allowed at base cost before surcharge applies
+        via_expense_amnt: Extra via cost applied after the threshold is exceeded
         diff_pair_centerline_setback: Distance in front of stubs to start centerline (default: 2x P-N spacing)
         min_turning_radius: Minimum turning radius for pose-based routing in mm (default: 0.2)
         fix_polarity: Swap target pad net assignments if polarity swap is needed (default: True)
@@ -241,6 +245,7 @@ def batch_route_diff_pairs(input_file: str, output_file: str, net_names: List[st
     config_kwargs = get_common_config_kwargs(
         track_width=track_width, clearance=clearance, via_size=via_size,
         via_drill=via_drill, grid_step=grid_step, via_cost=via_cost,
+        via_expense_thresh=via_expense_thresh, via_expense_amnt=via_expense_amnt,
         layers=layers, max_iterations=max_iterations,
         max_probe_iterations=max_probe_iterations, heuristic_weight=heuristic_weight,
         log_distance_heuristic=log_distance_heuristic,
@@ -844,6 +849,10 @@ Examples:
                         help="Grid resolution in mm (default: 0.1)")
     parser.add_argument("--via-cost", type=int, default=50,
                         help="Penalty for placing a via, in 0.1mm grid steps (default: 50 = 5mm of path, doubled for diff pairs; mm-equivalent at any --grid-step)")
+    parser.add_argument("--via-expense-thresh", type=int, default=defaults.VIA_EXPENSE_THRESH,
+                        help=f"Number of vias per net allowed at base cost before surcharge applies (default: {defaults.VIA_EXPENSE_THRESH})")
+    parser.add_argument("--via-expense-amnt", type=int, default=defaults.VIA_EXPENSE_AMNT,
+                        help=f"Extra via cost applied after the threshold is exceeded (default: {defaults.VIA_EXPENSE_AMNT})")
     parser.add_argument("--via-proximity-cost", type=int, default=10,
                         help="Via cost multiplier in stub/BGA proximity zones (default: 10, 0=block vias)")
     parser.add_argument("--max-iterations", type=int, default=200000,
@@ -853,7 +862,7 @@ Examples:
     parser.add_argument("--heuristic-weight", type=float, default=1.9,
                         help="A* heuristic weight, higher=faster but less optimal (default: 1.9)")
     parser.add_argument("--log-distance-heuristic", dest="log_distance_heuristic", action="store_true", default=True,
-                        help="Use logarithmic remaining-distance heuristic scaling (default: on)")
+                        help="Use logarithmic straight-segment cost shaping (default: on)")
     parser.add_argument("--linear-distance-heuristic", dest="log_distance_heuristic", action="store_false",
                         help="Use the legacy linear remaining-distance heuristic scaling")
     parser.add_argument("--proximity-heuristic-factor", type=float, default=0.02,
@@ -1029,6 +1038,8 @@ Examples:
                 via_drill=args.via_drill,
                 grid_step=args.grid_step,
                 via_cost=args.via_cost,
+                via_expense_thresh=args.via_expense_thresh,
+                via_expense_amnt=args.via_expense_amnt,
                 max_iterations=args.max_iterations,
                 max_probe_iterations=args.max_probe_iterations,
                 heuristic_weight=args.heuristic_weight,
