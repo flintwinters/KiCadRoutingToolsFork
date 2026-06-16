@@ -111,6 +111,8 @@ def batch_route(input_file: str, output_file: str, net_names: List[str],
                 via_drill: float = 0.2,
                 grid_step: float = 0.1,
                 via_cost: int = 50,
+                via_expense_thresh: int = defaults.VIA_EXPENSE_THRESH,
+                via_expense_amnt: int = defaults.VIA_EXPENSE_AMNT,
                 max_iterations: int = 200000,
                 max_probe_iterations: int = 5000,
                 heuristic_weight: float = 1.9,
@@ -197,9 +199,11 @@ def batch_route(input_file: str, output_file: str, net_names: List[str],
         via_drill: Via drill size in mm (default: 0.2)
         grid_step: Grid resolution in mm (default: 0.1)
         via_cost: Penalty for placing a via in 0.1mm grid steps (default: 50 = 5mm; mm-equivalent at any grid_step)
+        via_expense_thresh: Number of vias allowed at base cost before surcharge applies
+        via_expense_amnt: Extra via cost applied after the threshold is exceeded
         max_iterations: Max A* iterations before giving up (default: 200000)
         heuristic_weight: A* heuristic weight, higher=faster but less optimal (default: 1.9)
-        log_distance_heuristic: Use log-scaled remaining distance in the heuristic (default: True)
+        log_distance_heuristic: Use logarithmic straight-segment cost shaping (default: True)
         stub_proximity_radius: Radius around stubs to penalize in mm (default: 2.0)
         stub_proximity_cost: Cost penalty near stubs in mm equivalent (default: 0.2)
         bga_proximity_radius: Radius around BGA edges to penalize in mm (default: 7.0)
@@ -276,6 +280,7 @@ def batch_route(input_file: str, output_file: str, net_names: List[str],
     config_kwargs = get_common_config_kwargs(
         track_width=track_width, clearance=clearance, via_size=via_size,
         via_drill=via_drill, grid_step=grid_step, via_cost=via_cost,
+        via_expense_thresh=via_expense_thresh, via_expense_amnt=via_expense_amnt,
         layers=layers, max_iterations=max_iterations,
         max_probe_iterations=max_probe_iterations, heuristic_weight=heuristic_weight,
         log_distance_heuristic=log_distance_heuristic,
@@ -915,6 +920,10 @@ For differential pair routing, use route_diff.py:
                         help=f"Grid resolution in mm (default: {defaults.GRID_STEP})")
     parser.add_argument("--via-cost", type=int, default=defaults.VIA_COST,
                         help=f"Penalty for placing a via, in 0.1mm grid steps (default: {defaults.VIA_COST} = 5mm of path; mm-equivalent at any --grid-step)")
+    parser.add_argument("--via-expense-thresh", type=int, default=defaults.VIA_EXPENSE_THRESH,
+                        help=f"Number of vias per net allowed at base cost before surcharge applies (default: {defaults.VIA_EXPENSE_THRESH})")
+    parser.add_argument("--via-expense-amnt", type=int, default=defaults.VIA_EXPENSE_AMNT,
+                        help=f"Extra via cost applied after the threshold is exceeded (default: {defaults.VIA_EXPENSE_AMNT})")
     parser.add_argument("--via-proximity-cost", type=int, default=defaults.VIA_PROXIMITY_COST,
                         help=f"Via cost multiplier in stub/BGA proximity zones (default: {defaults.VIA_PROXIMITY_COST}, 0=block vias)")
     parser.add_argument("--max-iterations", type=int, default=defaults.MAX_ITERATIONS,
@@ -924,7 +933,7 @@ For differential pair routing, use route_diff.py:
     parser.add_argument("--heuristic-weight", type=float, default=defaults.HEURISTIC_WEIGHT,
                         help=f"A* heuristic weight, higher=faster but less optimal (default: {defaults.HEURISTIC_WEIGHT})")
     parser.add_argument("--log-distance-heuristic", dest="log_distance_heuristic", action="store_true", default=True,
-                        help="Use logarithmic remaining-distance heuristic scaling (default: on)")
+                        help="Use logarithmic straight-segment cost shaping (default: on)")
     parser.add_argument("--linear-distance-heuristic", dest="log_distance_heuristic", action="store_false",
                         help="Use the legacy linear remaining-distance heuristic scaling")
     parser.add_argument("--turn-cost", type=int, default=defaults.TURN_COST,
@@ -1157,6 +1166,8 @@ For differential pair routing, use route_diff.py:
                 via_drill=args.via_drill,
                 grid_step=args.grid_step,
                 via_cost=args.via_cost,
+                via_expense_thresh=args.via_expense_thresh,
+                via_expense_amnt=args.via_expense_amnt,
                 max_iterations=args.max_iterations,
                 max_probe_iterations=args.max_probe_iterations,
                 heuristic_weight=args.heuristic_weight,
