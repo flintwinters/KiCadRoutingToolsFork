@@ -52,10 +52,9 @@ def build_base_obstacle_map(pcb_data: PCBData, config: GridRouteConfig,
     layer_map = build_layer_map(config.layers)
     nets_to_route_set = set(nets_to_route)
 
-    # Use the maximum clearance of any net class to ensure proper spacing
-    # between nets with different net class clearance requirements
+    # Keep `--clearance` scoped to same-layer track spacing only.
     max_net_clearance = max(net_clearances.values()) if net_clearances else config.clearance
-    effective_clearance = max(config.clearance, max_net_clearance)
+    track_clearance = max(config.clearance, max_net_clearance)
 
     obstacles = GridObstacleMap(num_layers)
 
@@ -85,13 +84,13 @@ def build_base_obstacle_map(pcb_data: PCBData, config: GridRouteConfig,
         layer_idx = layer_map.get(seg.layer)
         if layer_idx is None:
             continue
-        # Compute expansion: routing track half-width (for this layer) + obstacle half-width + clearance
+        # Same-layer track-to-track clearance only.
         layer_track_width = config.get_track_width(seg.layer)
         seg_width = seg.width if hasattr(seg, 'width') and seg.width > 0 else layer_track_width
-        expansion_mm = layer_track_width / 2 + seg_width / 2 + effective_clearance + extra_clearance
+        expansion_mm = layer_track_width / 2 + seg_width / 2 + track_clearance + extra_clearance
         expansion_grid = max(1, coord.to_grid_dist(expansion_mm))
-        # For via blocking by segments: via half-size + segment half-width + clearance
-        via_block_mm = config.via_size / 2 + seg_width / 2 + effective_clearance + extra_clearance
+        # Via blocking near tracks uses the physical copper sizes only.
+        via_block_mm = config.via_size / 2 + seg_width / 2 + extra_clearance
         via_block_grid = max(1, coord.to_grid_dist_safe(via_block_mm))
         _add_segment_obstacle(obstacles, seg, coord, layer_idx, expansion_grid, via_block_grid)
 
@@ -103,22 +102,21 @@ def build_base_obstacle_map(pcb_data: PCBData, config: GridRouteConfig,
             continue
         # Compute expansion based on actual via size:
         via_size = via.size if hasattr(via, 'size') and via.size > 0 else config.via_size
-        # For track blocking by vias: via half-size + max routing track half-width + clearance
-        via_track_mm = via_size / 2 + max_track_width / 2 + effective_clearance + extra_clearance
+        # Track blocking by vias uses the physical copper sizes only.
+        via_track_mm = via_size / 2 + max_track_width / 2 + extra_clearance
         via_track_expansion_grid = max(1, coord.to_grid_dist_safe(via_track_mm))
-        # For via-to-via: via size + routing via size + clearance
-        via_via_mm = via_size / 2 + config.via_size / 2 + effective_clearance
+        # Via-to-via blocking uses the physical via sizes only.
+        via_via_mm = via_size / 2 + config.via_size / 2
         via_via_expansion_grid = max(1, coord.to_grid_dist(via_via_mm))
         _add_via_obstacle(obstacles, via, coord, num_layers, via_track_expansion_grid, via_via_expansion_grid)
 
-    # Add pads as obstacles (excluding nets we'll route - their pads added per-net)
-    # Use effective_clearance to ensure proper spacing between nets with different clearance requirements
+    # Add pads as obstacles (excluding nets we'll route).
     for net_id, pads in pcb_data.pads_by_net.items():
         if net_id in nets_to_route_set:
             continue
         for pad in pads:
             _add_pad_obstacle(obstacles, pad, coord, layer_map, config, extra_clearance,
-                              clearance_override=effective_clearance)
+                              clearance_override=0.0)
 
     # Add board edge clearance
     add_board_edge_obstacles(obstacles, pcb_data, config, extra_clearance)
@@ -385,8 +383,8 @@ def add_rule_area_keepout_obstacles(obstacles: GridObstacleMap, pcb_data: PCBDat
     coord = GridCoord(config.grid_step)
     layer_list = layers if layers is not None else config.layers
     layer_map = build_layer_map(layer_list)
-    track_clear = config.clearance + config.track_width / 2
-    via_clear = config.clearance + config.via_size / 2
+    track_clear = config.track_width / 2
+    via_clear = config.via_size / 2
 
     for ko in keepouts:
         poly = ko.get('polygon') or []
@@ -407,7 +405,7 @@ def add_rule_area_keepout_obstacles(obstacles: GridObstacleMap, pcb_data: PCBDat
         if not (block_tracks or block_vias):
             continue
 
-        # Bounding box gets a clearance margin so we also catch cells just outside
+        # Bounding box gets a margin so we also catch cells just outside
         # the polygon whose track/via copper would still intrude past the boundary.
         margin = max(track_clear, via_clear) + coord.grid_step
         gx_flat, gy_flat, inside, edge_dist = _rasterize_polygon(poly, coord, margin)
@@ -449,9 +447,8 @@ def add_board_edge_obstacles(obstacles: GridObstacleMap, pcb_data: PCBData,
     num_layers = len(layer_list)
     min_x, min_y, max_x, max_y = board_bounds
 
-    # Use board_edge_clearance if set, otherwise use track clearance
-    edge_clearance = config.board_edge_clearance if config.board_edge_clearance > 0 else config.clearance
-    # Add track half-width to clearance (tracks need to stay away from edge)
+    edge_clearance = config.board_edge_clearance
+    # Add only the copper half-width plus any explicit board-edge margin.
     track_edge_clearance = edge_clearance + config.track_width / 2 + extra_clearance
     via_edge_clearance = edge_clearance + config.via_size / 2 + extra_clearance
 
@@ -687,7 +684,7 @@ def add_net_stubs_as_obstacles(obstacles: GridObstacleMap, pcb_data: PCBData,
         seg_width = seg.width if hasattr(seg, 'width') and seg.width > 0 else layer_track_width
         expansion_mm = layer_track_width / 2 + seg_width / 2 + config.clearance + extra_clearance
         expansion_grid = max(1, coord.to_grid_dist(expansion_mm))
-        via_block_mm = config.via_size / 2 + seg_width / 2 + config.clearance + extra_clearance
+        via_block_mm = config.via_size / 2 + seg_width / 2 + extra_clearance
         via_block_grid = max(1, coord.to_grid_dist_safe(via_block_mm))
         _add_segment_obstacle(obstacles, seg, coord, layer_idx, expansion_grid, via_block_grid)
 
@@ -745,7 +742,7 @@ def add_diff_pair_own_stubs_as_obstacles(obstacles: GridObstacleMap, pcb_data: P
         seg_width = seg.width if hasattr(seg, 'width') and seg.width > 0 else layer_track_width
         expansion_mm = layer_track_width / 2 + seg_width / 2 + config.clearance + extra_clearance
         expansion_grid = max(1, coord.to_grid_dist(expansion_mm))
-        via_block_mm = config.via_size / 2 + seg_width / 2 + config.clearance + extra_clearance
+        via_block_mm = config.via_size / 2 + seg_width / 2 + extra_clearance
         via_block_grid = max(1, coord.to_grid_dist_safe(via_block_mm))
         _add_segment_obstacle_with_exclusion(
             obstacles, seg, coord, layer_idx, expansion_grid, via_block_grid,
@@ -887,9 +884,9 @@ def add_net_vias_as_obstacles(obstacles: GridObstacleMap, pcb_data: PCBData,
         if via.net_id != net_id:
             continue
         via_size = via.size if hasattr(via, 'size') and via.size > 0 else config.via_size
-        via_track_mm = via_size / 2 + max_track_width / 2 + config.clearance + extra_clearance
+        via_track_mm = via_size / 2 + max_track_width / 2 + extra_clearance
         via_track_expansion_grid = max(1, coord.to_grid_dist_safe(via_track_mm))
-        via_via_mm = via_size / 2 + config.via_size / 2 + config.clearance
+        via_via_mm = via_size / 2 + config.via_size / 2
         via_via_expansion_grid = max(1, coord.to_grid_dist(via_via_mm))
         _add_via_obstacle(obstacles, via, coord, num_layers, via_track_expansion_grid, via_via_expansion_grid, diagonal_margin)
 
@@ -916,9 +913,9 @@ def add_vias_list_as_obstacles(obstacles: GridObstacleMap, vias: list,
     max_track_width = config.get_max_track_width()
     for via in vias:
         via_size = via.size if hasattr(via, 'size') and via.size > 0 else config.via_size
-        via_track_mm = via_size / 2 + max_track_width / 2 + config.clearance + extra_clearance
+        via_track_mm = via_size / 2 + max_track_width / 2 + extra_clearance
         via_track_expansion_grid = max(1, coord.to_grid_dist_safe(via_track_mm))
-        via_via_mm = via_size / 2 + config.via_size / 2 + config.clearance
+        via_via_mm = via_size / 2 + config.via_size / 2
         via_via_expansion_grid = max(1, coord.to_grid_dist(via_via_mm))
         _add_via_obstacle(obstacles, via, coord, num_layers, via_track_expansion_grid, via_via_expansion_grid, diagonal_margin)
 
@@ -948,7 +945,7 @@ def add_segments_list_as_obstacles(obstacles: GridObstacleMap, segments: list,
             seg_width = seg.width if hasattr(seg, 'width') and seg.width > 0 else layer_track_width
             expansion_mm = layer_track_width / 2 + seg_width / 2 + config.clearance + extra_clearance
             expansion_grid = max(1, coord.to_grid_dist(expansion_mm))
-            via_block_mm = config.via_size / 2 + seg_width / 2 + config.clearance
+            via_block_mm = config.via_size / 2 + seg_width / 2
             via_block_grid = max(1, coord.to_grid_dist_safe(via_block_mm))
             _add_segment_obstacle(obstacles, seg, coord, layer_idx, expansion_grid, via_block_grid)
 
@@ -985,7 +982,7 @@ def remove_segments_list_from_obstacles(obstacles: GridObstacleMap, segments: li
         seg_width = seg.width if hasattr(seg, 'width') and seg.width > 0 else layer_track_width
         expansion_mm = layer_track_width / 2 + seg_width / 2 + config.clearance + extra_clearance
         expansion_grid = max(1, coord.to_grid_dist(expansion_mm))
-        via_block_mm = config.via_size / 2 + seg_width / 2 + config.clearance
+        via_block_mm = config.via_size / 2 + seg_width / 2
         via_block_grid = max(1, coord.to_grid_dist_safe(via_block_mm))
 
         gx1, gy1 = coord.to_grid(seg.start_x, seg.start_y)
@@ -1081,9 +1078,9 @@ def add_same_net_via_clearance(obstacles: GridObstacleMap, pcb_data: PCBData,
     """
     coord = GridCoord(config.grid_step)
 
-    # Via-via clearance: center-to-center distance must be >= via_size + clearance
+    # Via-via clearance: center-to-center distance must be >= via_size.
     # So we block via placement within this radius of existing vias
-    via_via_expansion_grid = max(1, coord.to_grid_dist(config.via_size + config.clearance))
+    via_via_expansion_grid = max(1, coord.to_grid_dist(config.via_size))
 
     for via in pcb_data.vias:
         if via.net_id != net_id:
@@ -1351,20 +1348,20 @@ def add_routed_path_obstacles(obstacles: GridObstacleMap, path: List[Tuple[int, 
 
     # Precompute per-layer values for impedance-controlled routing
     # Each layer may have different track widths
-    # Use to_grid_dist_safe for via-related clearances to avoid grid quantization DRC errors
+    # Use to_grid_dist_safe for via-related spacing to avoid grid quantization errors
     expansion_grid_by_layer = []
     via_block_grid_by_layer = []
     via_track_expansion_grid_by_layer = []
     for layer_name in config.layers:
         layer_width = config.get_track_width(layer_name)
-        expansion_mm = layer_width / 2 + config.clearance + config.track_width / 2
+        expansion_mm = layer_width / 2 + config.track_width / 2
         expansion_grid_by_layer.append(max(1, coord.to_grid_dist(expansion_mm)))
-        via_block_mm = config.via_size / 2 + layer_width / 2 + config.clearance
+        via_block_mm = config.via_size / 2 + layer_width / 2
         via_block_grid_by_layer.append(max(1, coord.to_grid_dist_safe(via_block_mm)))
-        via_track_mm = config.via_size / 2 + layer_width / 2 + config.clearance
+        via_track_mm = config.via_size / 2 + layer_width / 2
         via_track_expansion_grid_by_layer.append(max(1, coord.to_grid_dist_safe(via_track_mm)))
 
-    via_via_expansion_grid = max(1, coord.to_grid_dist(config.via_size + config.clearance))
+    via_via_expansion_grid = max(1, coord.to_grid_dist(config.via_size))
 
     for i in range(len(path) - 1):
         gx1, gy1, layer1 = path[i]
@@ -1470,9 +1467,9 @@ def build_base_obstacle_map_with_vis(pcb_data: PCBData, config: GridRouteConfig,
     layer_map = build_layer_map(config.layers)
     nets_to_route_set = set(nets_to_route)
 
-    # Use the maximum clearance of any net class to ensure proper spacing
+    # Keep `--clearance` scoped to same-layer track spacing only.
     max_net_clearance = max(net_clearances.values()) if net_clearances else config.clearance
-    effective_clearance = max(config.clearance, max_net_clearance)
+    track_clearance = max(config.clearance, max_net_clearance)
 
     obstacles = GridObstacleMap(num_layers)
 
@@ -1509,12 +1506,12 @@ def build_base_obstacle_map_with_vis(pcb_data: PCBData, config: GridRouteConfig,
         layer_idx = layer_map.get(seg.layer)
         if layer_idx is None:
             continue
-        # Compute expansion: layer-specific routing track half-width + obstacle half-width + clearance
+        # Same-layer track-to-track clearance only.
         layer_track_width = config.get_track_width(seg.layer)
         seg_width = seg.width if hasattr(seg, 'width') and seg.width > 0 else layer_track_width
-        expansion_mm = layer_track_width / 2 + seg_width / 2 + effective_clearance + extra_clearance
+        expansion_mm = layer_track_width / 2 + seg_width / 2 + track_clearance + extra_clearance
         expansion_grid = max(1, coord.to_grid_dist(expansion_mm))
-        via_block_mm = config.via_size / 2 + seg_width / 2 + effective_clearance + extra_clearance
+        via_block_mm = config.via_size / 2 + seg_width / 2 + extra_clearance
         via_block_grid = max(1, coord.to_grid_dist_safe(via_block_mm))
         _add_segment_obstacle(obstacles, seg, coord, layer_idx, expansion_grid, via_block_grid,
                               blocked_cells, blocked_vias)
@@ -1526,21 +1523,20 @@ def build_base_obstacle_map_with_vis(pcb_data: PCBData, config: GridRouteConfig,
         if via.net_id in nets_to_route_set:
             continue
         via_size = via.size if hasattr(via, 'size') and via.size > 0 else config.via_size
-        via_track_mm = via_size / 2 + max_track_width / 2 + effective_clearance + extra_clearance
+        via_track_mm = via_size / 2 + max_track_width / 2 + extra_clearance
         via_track_expansion_grid = max(1, coord.to_grid_dist_safe(via_track_mm))
-        via_via_mm = via_size / 2 + config.via_size / 2 + effective_clearance
+        via_via_mm = via_size / 2 + config.via_size / 2
         via_via_expansion_grid = max(1, coord.to_grid_dist(via_via_mm))
         _add_via_obstacle(obstacles, via, coord, num_layers, via_track_expansion_grid, via_via_expansion_grid,
                           blocked_cells=blocked_cells, blocked_vias=blocked_vias)
 
-    # Add pads as obstacles (excluding nets we'll route)
-    # Use effective_clearance to ensure proper spacing between nets with different clearance requirements
+    # Add pads as obstacles (excluding nets we'll route).
     for net_id, pads in pcb_data.pads_by_net.items():
         if net_id in nets_to_route_set:
             continue
         for pad in pads:
             _add_pad_obstacle(obstacles, pad, coord, layer_map, config, extra_clearance,
-                              blocked_cells, blocked_vias, clearance_override=effective_clearance)
+                              blocked_cells, blocked_vias, clearance_override=0.0)
 
     # Add board edge clearance
     add_board_edge_obstacles(obstacles, pcb_data, config, extra_clearance)
@@ -1598,7 +1594,7 @@ def add_net_obstacles_with_vis(obstacles: GridObstacleMap, pcb_data: PCBData,
         seg_width = seg.width if hasattr(seg, 'width') and seg.width > 0 else layer_track_width
         expansion_mm = layer_track_width / 2 + seg_width / 2 + config.clearance + extra_clearance
         expansion_grid = max(1, coord.to_grid_dist(expansion_mm))
-        via_block_mm = config.via_size / 2 + seg_width / 2 + config.clearance + extra_clearance
+        via_block_mm = config.via_size / 2 + seg_width / 2 + extra_clearance
         via_block_grid = max(1, coord.to_grid_dist_safe(via_block_mm))
         _add_segment_obstacle(obstacles, seg, coord, layer_idx, expansion_grid, via_block_grid,
                               blocked_cells, blocked_vias)
@@ -1609,9 +1605,9 @@ def add_net_obstacles_with_vis(obstacles: GridObstacleMap, pcb_data: PCBData,
         if via.net_id != net_id:
             continue
         via_size = via.size if hasattr(via, 'size') and via.size > 0 else config.via_size
-        via_track_mm = via_size / 2 + max_track_width / 2 + config.clearance + extra_clearance
+        via_track_mm = via_size / 2 + max_track_width / 2 + extra_clearance
         via_track_expansion_grid = max(1, coord.to_grid_dist_safe(via_track_mm))
-        via_via_mm = via_size / 2 + config.via_size / 2 + config.clearance
+        via_via_mm = via_size / 2 + config.via_size / 2
         via_via_expansion_grid = max(1, coord.to_grid_dist(via_via_mm))
         _add_via_obstacle(obstacles, via, coord, num_layers, via_track_expansion_grid, via_via_expansion_grid,
                           diagonal_margin, blocked_cells, blocked_vias)
@@ -1717,12 +1713,12 @@ def add_connector_region_via_blocking(obstacles: GridObstacleMap,
 
     # Block from stub center to setback + margin for via geometry
     # The margin accounts for via size and clearance requirements
-    margin = config.via_size + config.clearance
+    margin = config.via_size
     total_distance = setback_distance + margin
 
     # Corridor width should accommodate both P and N tracks plus clearance
     # The turn segments extend perpendicular to the stub direction
-    corridor_half_width = spacing_mm + config.track_width / 2 + config.via_size / 2 + config.clearance
+    corridor_half_width = spacing_mm + config.track_width / 2 + config.via_size / 2
 
     # Perpendicular direction for corridor width
     perp_x = -dir_y
